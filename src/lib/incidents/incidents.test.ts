@@ -61,3 +61,16 @@ describe('incident records', () => {
     expect(incidentNumber(2026, 7)).toBe('INC-2026-00007');
   });
 });
+
+describe('unique reference numbers', () => {
+  test('retries until a number is free', async () => {
+    const { uniqueNumber } = await import('../identifiers');
+    const taken = new Set(['INC-2026-00001', 'INC-2026-00002']);
+    const values = [0.00001, 0.00002, 0.00003];
+    let i = 0;
+    const fake = { searchOne: async (_t: string, q: { identifier: string }) => (taken.has(q.identifier.split('|')[1]) ? {} : undefined) };
+    const n = await uniqueNumber(fake as never, 'Task', 'sys', (x) => incidentNumber(2026, x), () => values[i++]);
+    expect(n).toBe('INC-2026-00003');
+    await expect(uniqueNumber({ searchOne: async () => ({}) } as never, 'Task', 'sys', (x) => String(x), () => 0.5, 3)).rejects.toThrow('unique reference number');
+  });
+});

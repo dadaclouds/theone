@@ -1,6 +1,7 @@
 // Case-management workflows shared by the web app and the demo seed script.
 import type { MedplumClient } from '@medplum/core';
 import type { Goal, Patient, Practitioner, Reference, ServiceRequest, Task } from '@medplum/fhirtypes';
+import { uniqueNumber } from '../identifiers';
 import { CM_CODES, CM_SYSTEMS, UNIT_ALERT_THRESHOLD, cmCoding } from './constants';
 import type { FocosClient } from './focos';
 import { authorizationToFocos, formatAuthorizationNumber, identifierValue, medicaidId, unitUsage, visitGoalObservations, visitToEncounter } from './mapping';
@@ -59,7 +60,9 @@ export async function approveAuthorization(
 ): Promise<ServiceRequest> {
   const sr = await medplum.readReference(task.focus as Reference<ServiceRequest>);
   const now = decision.now ?? new Date();
-  const number = identifierValue(sr, CM_SYSTEMS.AUTHORIZATION_NUMBER) ?? formatAuthorizationNumber(now.getFullYear(), Number(String(now.getTime()).slice(-5)));
+  const number =
+    identifierValue(sr, CM_SYSTEMS.AUTHORIZATION_NUMBER) ??
+    (await uniqueNumber(medplum, 'ServiceRequest', CM_SYSTEMS.AUTHORIZATION_NUMBER, (n) => formatAuthorizationNumber(now.getFullYear(), n)));
   const approved = await medplum.updateResource<ServiceRequest>({
     ...sr,
     status: 'active',

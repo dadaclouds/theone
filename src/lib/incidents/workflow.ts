@@ -1,6 +1,7 @@
 // Incident workflows shared by the web app and the demo seed script.
 import type { MedplumClient } from '@medplum/core';
 import type { AdverseEvent, Attachment, DocumentReference, Group, Organization, Practitioner, QuestionnaireResponse, Reference, Task } from '@medplum/fhirtypes';
+import { uniqueNumber } from '../identifiers';
 import { INC_SYSTEMS, INC_TASK, type Stage } from './constants';
 import { buildIncident, deadlines, entityGroup, incidentNumber, incidentNumberOf, incidentType, isCritical, linkedLabel, participantOf, type IncidentInput } from './model';
 
@@ -30,7 +31,8 @@ export async function reportIncident(
 ): Promise<ReportResult> {
   const reportedAt = input.reportedAt ?? new Date().toISOString();
   const now = new Date(reportedAt);
-  const number = incidentNumber(now.getFullYear(), Number(String(Date.now()).slice(-5)));
+  // Uniqueness is checked on the case Task, whose identifier is searchable (AdverseEvent's is not).
+  const number = await uniqueNumber(medplum, 'Task', INC_SYSTEMS.INCIDENT_NUMBER, (n) => incidentNumber(now.getFullYear(), n));
   const group = input.participant ? undefined : input.agency ? await ensureEntityGroup(medplum, input.agency) : undefined;
   const incident = await medplum.createResource(buildIncident({ ...input, number, entityGroup: group, reportedAt }));
   const critical = isCritical(incident);
