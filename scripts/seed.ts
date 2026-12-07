@@ -298,6 +298,34 @@ async function message(ref: Reference<Patient>, from: Reference<Patient> | Refer
   });
 }
 
+/**
+ * Books today's demo appointments (and one in two days) unless the clinic already has
+ * appointments today, so re-running the seed on a later day refreshes the schedule.
+ */
+async function scheduleToday(drChen: Reference<Practitioner>, drOkafor: Reference<Practitioner>): Promise<void> {
+  const start = at(0, 0); const end = at(1, 0);
+  const today = await medplum.searchResources('Appointment', [['date', `ge${iso(start)}`], ['date', `lt${iso(end)}`], ['_count', '1']], { cache: 'no-cache' });
+  if (today.length) {
+    console.log("Today's schedule already exists.");
+    return;
+  }
+  const byMrn = async (mrn: string): Promise<Reference<Patient>> => {
+    const p = await medplum.searchOne('Patient', { identifier: `${SYSTEMS.MRN}|${mrn}` });
+    if (!p) throw new Error(`Demo patient with MRN ${mrn} not found`);
+    return { reference: `Patient/${p.id}`, display: patientName(p) } as Reference<Patient>;
+  };
+  const [robert, thomas, aisha, sofia, david, margaret, linda] = await Promise.all(['10000001', '10000007', '10000006', '10000005', '10000004', '10000003', '10000008'].map(byMrn));
+  await appointment(robert, drChen, at(0, 9, 0), 'Follow-up', 'Review A1c and lipids');
+  await appointment(thomas, drChen, at(0, 9, 30), 'New patient', 'Establish care', 'booked', 45);
+  await appointment(aisha, drChen, at(0, 10, 30), 'Follow-up', 'Thyroid dose adjustment');
+  await appointment(sofia, drChen, at(0, 11, 0), 'Annual physical', 'Well child check');
+  await appointment(david, drChen, at(0, 13, 30), 'Telehealth', 'GERD follow-up', 'booked', 20);
+  await appointment(margaret, drOkafor, at(0, 10, 0), 'Follow-up', 'CHF check, review labs');
+  await appointment(linda, drOkafor, at(0, 14, 0), 'Follow-up', 'Blood pressure recheck');
+  await appointment(robert, drChen, at(2, 15, 0), 'Procedure', 'Diabetic foot exam', 'booked', 20);
+  console.log("Booked today's demo schedule.");
+}
+
 async function main(): Promise<void> {
   console.log(`Seeding ${BASE_URL}`);
   const { practitioner: chenRaw } = await signIn();
@@ -311,6 +339,7 @@ async function main(): Promise<void> {
   const already = await medplum.searchOne('Patient', { identifier: `${SYSTEMS.MRN}|10000001` });
   if (already) {
     console.log('Demo patients already exist; skipping chart seeding.');
+    await scheduleToday(drChen, drOkafor);
     return;
   }
 
@@ -430,14 +459,7 @@ async function main(): Promise<void> {
   });
 
   // ---------- Today's schedule ----------
-  await appointment(robert.ref, drChen, at(0, 9, 0), 'Follow-up', 'Review A1c and lipids');
-  await appointment(thomas.ref, drChen, at(0, 9, 30), 'New patient', 'Establish care', 'booked', 45);
-  await appointment(aisha.ref, drChen, at(0, 10, 30), 'Follow-up', 'Thyroid dose adjustment');
-  await appointment(sofia.ref, drChen, at(0, 11, 0), 'Annual physical', 'Well child check');
-  await appointment(david.ref, drChen, at(0, 13, 30), 'Telehealth', 'GERD follow-up', 'booked', 20);
-  await appointment(margaret.ref, drOkafor, at(0, 10, 0), 'Follow-up', 'CHF check, review labs');
-  await appointment(linda.ref, drOkafor, at(0, 14, 0), 'Follow-up', 'Blood pressure recheck');
-  await appointment(robert.ref, drChen, at(2, 15, 0), 'Procedure', 'Diabetic foot exam', 'booked', 20);
+  await scheduleToday(drChen, drOkafor);
 
   await medplum.createResource<Task>({
     resourceType: 'Task', status: 'requested', intent: 'order', priority: 'urgent',

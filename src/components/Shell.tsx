@@ -1,6 +1,7 @@
 import { AppShell, Avatar, Badge, Burger, Group, Menu, NavLink, ScrollArea, Text, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
+  IconAlertTriangle,
   IconCalendar,
   IconGavel,
   IconChecklist,
@@ -20,6 +21,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { APP_NAME } from '../lib/branding';
 import { CM_CODES, CM_SYSTEMS } from '../lib/casemgmt/constants';
+import { INC_SYSTEMS, INC_TASK } from '../lib/incidents/constants';
 import { TASK_CODES, SYSTEMS, WORK_QUEUE_EXCLUDED } from '../lib/constants';
 import { toQuery } from '../lib/search';
 import { profileDisplay } from '../lib/fhir';
@@ -33,7 +35,7 @@ interface NavItem {
   label: string;
   href: string;
   icon: ReactNode;
-  countKey?: 'inbox' | 'tasks' | 'approvals';
+  countKey?: 'inbox' | 'tasks' | 'approvals' | 'incidents';
 }
 
 const NAV: NavItem[] = [
@@ -41,6 +43,7 @@ const NAV: NavItem[] = [
   { label: 'Participants', href: '/patients', icon: <IconUsers size={18} /> },
   { label: 'Schedule', href: '/schedule', icon: <IconCalendar size={18} /> },
   { label: 'Approvals', href: '/approvals', icon: <IconGavel size={18} />, countKey: 'approvals' },
+  { label: 'Incidents', href: '/incidents', icon: <IconAlertTriangle size={18} />, countKey: 'incidents' },
   { label: 'Results inbox', href: '/inbox', icon: <IconInbox size={18} />, countKey: 'inbox' },
   { label: 'Tasks', href: '/tasks', icon: <IconChecklist size={18} />, countKey: 'tasks' },
   { label: 'Messages', href: '/messages', icon: <IconMessages size={18} /> },
@@ -54,20 +57,22 @@ export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [opened, { toggle, close }] = useDisclosure();
-  const [counts, setCounts] = useState<{ inbox: number; tasks: number; approvals: number }>({ inbox: 0, tasks: 0, approvals: 0 });
+  const [counts, setCounts] = useState<{ inbox: number; tasks: number; approvals: number; incidents: number }>({ inbox: 0, tasks: 0, approvals: 0, incidents: 0 });
   const project = medplum.getProject();
 
   useEffect(() => {
     let cancelled = false;
     const load = async (): Promise<void> => {
       const open = 'requested,received,accepted,in-progress,ready';
-      const [inbox, tasks, approvals] = await Promise.all([
+      const [inbox, tasks, approvals, incidents] = await Promise.all([
         medplum.search('Task', { code: `${SYSTEMS.TASK_TYPE}|${TASK_CODES.REVIEW_RESULT}`, status: open, _summary: 'count' }, { cache: 'no-cache' }),
         medplum.search('Task', toQuery({ 'code:not': WORK_QUEUE_EXCLUDED, status: open, _summary: 'count' }), { cache: 'no-cache' }),
         medplum.search('Task', { code: `${CM_SYSTEMS.CASE_MGMT}|${CM_CODES.AUTH_APPROVAL}`, status: open, _summary: 'count' }, { cache: 'no-cache' }),
+        // Badge = open critical incidents (urgent case Tasks).
+        medplum.search('Task', { code: `${INC_SYSTEMS.TASK}|${INC_TASK.CASE}`, status: open, priority: 'urgent', _summary: 'count' }, { cache: 'no-cache' }),
       ]);
       if (!cancelled) {
-        setCounts({ inbox: inbox.total ?? 0, tasks: tasks.total ?? 0, approvals: approvals.total ?? 0 });
+        setCounts({ inbox: inbox.total ?? 0, tasks: tasks.total ?? 0, approvals: approvals.total ?? 0, incidents: incidents.total ?? 0 });
       }
     };
     const refresh = (): void => void load().catch(console.error);

@@ -109,7 +109,7 @@ with a phone-style EVV simulator. Point `MEDPLUM_FOCOS_API_URL` at the real FOCO
 ```bash
 npm run focos-mock          # mock FOCOS API + EVV simulator on http://localhost:4100
 npm run seed                # clinic, clinicians, sample charts (once)
-npm run seed:demo           # Alex Rivera (history, goals, visits, cap alert) + Taylor Morgan (fresh referral)
+npm run seed:demo           # Alex Rivera (history, goals, visits, cap alert, incidents) + Taylor Morgan (fresh referral)
 npm run dev
 ```
 
@@ -134,6 +134,40 @@ Demo-only shortcuts, to replace before production:
 
 `node scripts/e2e-demo.mjs` runs the whole story in a browser (10 steps).
 
+## Incident reporting
+
+**Incidents** (navigation) and each participant's **Incidents** tab cover critical and general
+incident reporting, investigation and review:
+
+* **Link to a participant or an entity.** An incident concerns a participant (optionally at a
+  provider agency and site) or a provider agency alone, with an optional site, for incidents
+  with no individual participant. Agencies and sites can be added while reporting.
+* **Report:** type, critical flag (defaults by type), severity, occurred / near miss, when it
+  happened and was discovered, narrative, immediate actions, injury, staff and witnesses, and who
+  has been notified.
+* **Workflow and deadlines:** Reported → Investigation → Closure review → Closed. Critical
+  incidents must have an investigator within 24 hours and finish investigation in 30 days
+  (non-critical: 72 hours / 45 days). Overdue cases are flagged; the navigation badge counts open
+  critical incidents.
+* **Alerts:** a critical incident creates an alert task for the participant's case manager.
+* **Investigation and root cause analysis:** a configurable form (FHIR Questionnaire) with
+  findings, contributing factors, root cause and prevention; required before closing a critical
+  incident.
+* **Corrective actions** with owners and due dates, **attachments**, and a **case history**.
+
+FHIR model: the incident is an `AdverseEvent`. Its required subject is the participant, or a
+`Group` standing in for the provider agency (FHIR does not allow an organization as subject); the
+agency link, narrative and notifications are extensions. Workflow, alerts and corrective actions
+are `Task`s; the investigation is a `QuestionnaireResponse`; attachments are `DocumentReference`s.
+
+To confirm with DHS before production (`src/lib/incidents/constants.ts`): incident types,
+critical classification, deadlines and notification parties are placeholders. Agency filtering
+runs in the browser because the agency link is an extension; add a custom search parameter before
+large volumes. Alerts are in-app tasks (no email or SMS yet), and there are no role restrictions
+on who may investigate or close.
+
+`node scripts/e2e-incidents.mjs` runs the full incident lifecycle in a browser (10 steps).
+
 ## Tests
 
 ```bash
@@ -141,6 +175,7 @@ npm test                   # unit tests for clinical logic (allergy screening, v
 npm run typecheck
 npm run e2e                # 27-step browser walkthrough; needs the app + seeded server running and Playwright installed
 node scripts/e2e-demo.mjs  # 10-step case-management demo story (also needs npm run focos-mock and seed:demo)
+node scripts/e2e-incidents.mjs  # 10-step incident lifecycle (needs seed:demo)
 ```
 
 ## Before using with real patients

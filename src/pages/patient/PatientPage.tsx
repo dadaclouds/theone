@@ -13,6 +13,7 @@ import { DocumentsTab } from './DocumentsTab';
 import { EligibilityTab } from './EligibilityTab';
 import { EncountersTab } from './EncountersTab';
 import { ImmunizationsTab } from './ImmunizationsTab';
+import { IncidentsTab } from './IncidentsTab';
 import { LabsTab } from './LabsTab';
 import { MedicationsTab } from './MedicationsTab';
 import { MessagesTab } from './MessagesTab';
@@ -31,6 +32,7 @@ const TABS = [
   { value: 'eligibility', label: 'Eligibility', component: EligibilityTab },
   { value: 'support-plan', label: 'Support plan', component: SupportPlanTab },
   { value: 'services', label: 'Services & visits', component: ServicesTab },
+  { value: 'incidents', label: 'Incidents', component: IncidentsTab },
   { value: 'encounters', label: 'Encounters', component: EncountersTab },
   { value: 'notes', label: 'Notes', component: NotesTab },
   { value: 'problems', label: 'Problems', component: ProblemsTab },

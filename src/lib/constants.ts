@@ -1,4 +1,5 @@
 import { CM_CODES, CM_SYSTEMS } from './casemgmt/constants';
+import { INC_SYSTEMS, INC_TASK } from './incidents/constants';
 
 // Code systems and identifiers used throughout the EHR.
 export const SYSTEMS = {
@@ -42,6 +43,7 @@ export const TASK_CODES = {
 export const WORK_QUEUE_EXCLUDED = [
   `${SYSTEMS.TASK_TYPE}|${TASK_CODES.REVIEW_RESULT}`,
   `${CM_SYSTEMS.CASE_MGMT}|${CM_CODES.AUTH_APPROVAL}`,
+  `${INC_SYSTEMS.TASK}|${INC_TASK.CASE}`,
 ];
 
 export const NOTE_LOINC = { code: '11506-3', display: 'Progress note' };

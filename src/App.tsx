@@ -8,6 +8,8 @@ import { BillingPage } from './pages/BillingPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EncounterPage } from './pages/encounter/EncounterPage';
 import { InboxPage } from './pages/InboxPage';
+import { IncidentDetailPage } from './pages/incidents/IncidentDetailPage';
+import { IncidentsPage } from './pages/incidents/IncidentsPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { NewPatientPage } from './pages/NewPatientPage';
 import { PatientListPage } from './pages/PatientListPage';
@@ -55,6 +57,8 @@ export function App() {
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/billing" element={<BillingPage />} />
         <Route path="/approvals" element={<ApprovalsPage />} />
+        <Route path="/incidents" element={<IncidentsPage />} />
+        <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

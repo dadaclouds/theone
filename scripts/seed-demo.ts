@@ -20,6 +20,10 @@ import { FocosClient } from '../src/lib/casemgmt/focos';
 import { identifierValue } from '../src/lib/casemgmt/mapping';
 import { approveAuthorization, requestAuthorization, syncParticipantFromFocos } from '../src/lib/casemgmt/workflow';
 import { SYSTEMS } from '../src/lib/constants';
+import { INC_SYSTEMS } from '../src/lib/incidents/constants';
+import { INVESTIGATION_QUESTIONNAIRE, INVESTIGATION_URL } from '../src/lib/incidents/investigation';
+import { addCorrectiveAction, assignInvestigator, closeIncident, reportIncident, saveInvestigation, submitForClosure } from '../src/lib/incidents/workflow';
+import type { Location, Organization } from '@medplum/fhirtypes';
 
 const env: Record<string, string> = {};
 const envFile = new URL('../.env', import.meta.url);
@@ -80,6 +84,7 @@ async function main(): Promise<void> {
   if (!alex.isNew) {
     console.log('Alex Rivera already exists; syncing latest FOCOS visits only.');
     console.log(await syncParticipantFromFocos(medplum, focos, alex.patient));
+    await seedIncidents(me, alex.ref);
     return;
   }
 
@@ -172,7 +177,81 @@ async function main(): Promise<void> {
   }
   console.log(`FOCOS authorizations: ${auths.map((a) => a.authorizationNumber).join(', ')}`);
   console.log('Sync:', await syncParticipantFromFocos(medplum, focos, alex.patient));
+  await seedIncidents(me, alex.ref);
   console.log('Demo seed complete.');
+}
+
+/** Three incidents showing each stage, a participant link, an entity link and an overdue review. */
+async function seedIncidents(me: Reference<Practitioner>, alex: Reference<Patient>): Promise<void> {
+  const existing = await medplum.searchResources('AdverseEvent', { _count: '1' }, { cache: 'no-cache' });
+  if (existing.length) {
+    console.log('Incidents already seeded.');
+    return;
+  }
+  const agencyRes = await medplum.createResourceIfNoneExist<Organization>({
+    resourceType: 'Organization', active: true, name: 'Prairie Community Supports',
+    type: [{ coding: [{ system: INC_SYSTEMS.ORG_TYPE, code: 'prov', display: 'Healthcare Provider' }], text: 'Provider agency' }],
+  }, `name=Prairie Community Supports`);
+  const agency = { reference: `Organization/${agencyRes.id}`, display: agencyRes.name } as Reference<Organization>;
+  const site = async (name: string) => {
+    const loc = await medplum.createResourceIfNoneExist<Location>({ resourceType: 'Location', status: 'active', name, managingOrganization: agency }, `name=${name}`);
+    return { reference: `Location/${loc.id}`, display: loc.name } as Reference<Location>;
+  };
+  const dayProgram = await site('Main Street Day Program');
+  const residence = await site('Elm Street Residence');
+  const okafor = await medplum.searchOne('Practitioner', { family: 'Okafor' });
+  const investigator = okafor ? ({ reference: `Practitioner/${okafor.id}`, display: 'Dr. James Okafor' } as Reference<Practitioner>) : me;
+  await medplum.createResourceIfNoneExist(INVESTIGATION_QUESTIONNAIRE, `url=${INVESTIGATION_URL}`);
+
+  // 1. Critical injury, under investigation
+  const fall = await reportIncident(medplum, {
+    participant: alex, agency, site: dayProgram, typeCode: 'serious-injury', critical: true, severity: 'moderate', actuality: 'actual',
+    occurred: daysAgo(2, 14).toISOString(), reportedAt: daysAgo(2, 15).toISOString(),
+    narrative: 'Alex slipped on the wet stairs leading to the kitchen at the day program and cut his forehead. Taken to urgent care; 4 stitches.',
+    immediateActions: 'First aid applied, staff drove Alex to urgent care, stairs blocked off and dried.', injury: true,
+    staffInvolved: ['Sam Ortiz', 'Jordan Lee'], notifications: [{ party: 'guardian', at: daysAgo(2, 15).toISOString() }, { party: 'division', at: daysAgo(2, 16).toISOString() }], recorder: me,
+  });
+  await assignInvestigator(medplum, fall.caseTask, fall.incident, investigator, me);
+
+  // 2. Medication error, still waiting for an investigator (past its 72-hour review deadline)
+  await reportIncident(medplum, {
+    participant: alex, agency, site: residence, typeCode: 'medication-error', critical: false, severity: 'mild', actuality: 'actual',
+    occurred: daysAgo(6, 8).toISOString(), reportedAt: daysAgo(6, 9).toISOString(),
+    narrative: 'Morning dose given 2 hours late after a shift change. No adverse effects observed.', injury: false,
+    staffInvolved: ['Pat Nguyen'], notifications: [{ party: 'physician', at: daysAgo(6, 10).toISOString() }], recorder: me,
+  });
+
+  // 3. Entity incident at the agency's residence (no individual participant), investigated and closed
+  const alarm = await reportIncident(medplum, {
+    agency, site: residence, typeCode: 'environment', critical: false, severity: 'severe', actuality: 'potential',
+    occurred: daysAgo(20, 10).toISOString(), reportedAt: daysAgo(20, 11).toISOString(),
+    narrative: 'During a routine check the fire alarm panel at Elm Street Residence was found switched off. No fire occurred; four residents live at the site.',
+    immediateActions: 'Panel re-armed, fire watch posted until the alarm vendor inspected the system.', injury: false,
+    staffInvolved: ['House manager'], notifications: [{ party: 'division', at: daysAgo(20, 12).toISOString() }], recorder: me,
+  });
+  const inv = await assignInvestigator(medplum, alarm.caseTask, alarm.incident, investigator, me);
+  const choice = (sys: string, display: string) => ({ valueCoding: { system: `${INVESTIGATION_URL}/${sys}`, code: display.toLowerCase().replace(/[^a-z0-9]+/g, '-'), display } });
+  await saveInvestigation(medplum, alarm.incident, {
+    resourceType: 'QuestionnaireResponse', questionnaire: INVESTIGATION_URL, status: 'completed',
+    item: [
+      { linkId: 'investigation', item: [
+        { linkId: 'summary', answer: [{ valueString: 'A contractor silenced the panel during maintenance and did not re-arm it. No log entry was made.' }] },
+        { linkId: 'interviews', answer: [{ valueString: 'House manager, two overnight staff, alarm contractor.' }] },
+        { linkId: 'finding', answer: [choice('finding', 'Not applicable')] },
+      ] },
+      { linkId: 'rca', item: [
+        { linkId: 'factors', answer: [choice('factor', 'Policy or procedure'), choice('factor', 'Communication')] },
+        { linkId: 'root-cause', answer: [{ valueString: 'No sign-off step when contractors work on life-safety systems.' }] },
+        { linkId: 'prevention', answer: [{ valueString: 'Contractor sign-out checklist and daily panel check on the shift log.' }] },
+      ] },
+    ],
+  }, undefined, investigator);
+  const a1 = await addCorrectiveAction(medplum, alarm.incident, { description: 'Add life-safety contractor sign-out checklist', responsible: 'Prairie Community Supports', due: ymd(daysAgo(5)) }, me);
+  await medplum.updateResource({ ...a1, status: 'completed' });
+  await addCorrectiveAction(medplum, alarm.incident, { description: 'Train all residence staff on the daily alarm panel check', responsible: 'Prairie Community Supports', due: ymd(daysAgo(-10)) }, me);
+  const review = await submitForClosure(medplum, inv, investigator);
+  await closeIncident(medplum, review, alarm.incident, { code: 'resolved', display: 'Resolved' }, 'Procedure gap fixed; staff training scheduled.', me);
+  console.log('Seeded 3 incidents (critical under investigation, overdue review, closed entity incident).');
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });
