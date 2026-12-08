@@ -88,11 +88,42 @@ material live in a shared drive, never in the repo.
   custom search parameter before large volumes.
 - No offline support in the case-management web app (the FOCOS EVV app has it).
 
-## Known deviations from the Medplum rules (to fix)
+## 8. Note text lives in Binary resources (2026-12)
 
-- Clinical note text is stored base64 in `Attachment.data`; the rules ask for `Binary`
-  resources via `createAttachment` (`src/lib/notes.ts`).
-- Patient registration checks for an existing MRN, then creates (search-then-create); the rules
-  prefer conditional creates keyed on the identifier (`src/pages/NewPatientPage.tsx`).
-- The starter clinical code catalog (`src/lib/catalog.ts`) was written from memory and has not
-  been verified against SNOMED CT, RxNorm, LOINC, ICD-10-CM or CVX.
+Medplum rule: never base64 in `Attachment.data`. Note text is stored with `createAttachment`
+(`src/lib/noteStorage.ts`). A draft reuses one Binary, overwritten on each autosave, so drafting
+leaves no orphaned files. Binary updates replace content without keeping versions, so a signed note
+stores a SHA-1 hash of its text in `Attachment.hash`, and the note view warns if the text no
+longer matches. Notes saved before this change (inline `data`) still display; they move to a
+Binary the next time a draft is saved.
+
+## 9. Registration uses conditional creates (2026-12)
+
+Medplum rule: conditional creates keyed on identifiers, never search-then-create. New participants
+are created with `If-None-Exist` on their MRN or Medicaid ID (`src/lib/registration.ts`). The MRN
+is fixed for the life of the form, so a retried submission returns the record already created;
+an MRN that belongs to someone else is replaced; a Medicaid ID already on file is a hard stop.
+The payer Organization and the Coverage are conditional creates too. The "possible duplicate"
+check on surname and birth date remains, as an advisory prompt for a human decision.
+
+## 10. Clinical codes are flagged as unverified until checked (2026-12)
+
+Medplum rule: do not invent codes; flag unverified ones for human review. Every hardcoded code is
+listed in `src/lib/codeInventory.ts` (a unit test fails if one code is used with two different
+labels). The picker labels catalog codes "starter code, not yet verified" until
+`CODE_CATALOG_VERIFIED` is set in `src/lib/catalog.ts`. HCPCS now uses the system URL Medplum
+documents; records saved with the earlier OID are still read.
+
+`npm run verify-codes` checks every code with `CodeSystem/$validate-code` and writes
+`test-results/code-verification.md`. On the development server (2026-12-08): 0 invalid, 6
+confirmed, 220 unconfirmed because the local server holds only sample subsets of each code system.
+**Still to do:** import licensed SNOMED CT, LOINC, RxNorm, ICD-10-CM, CVX, CPT and HCPCS into a
+Medplum server (`CodeSystem/$import`), or use one that has them, run `npm run verify-codes`, fix
+anything reported, then set `CODE_CATALOG_VERIFIED`.
+
+## Known deviations from the Medplum rules
+
+None known. Related limitation: incident and authorization reference numbers are allocated by
+checking that a random number is unused, then writing it (`src/lib/identifiers.ts`). Collisions
+are very unlikely but not impossible under concurrent use; production should allocate them
+server-side (for example a Medplum Bot with a counter).

@@ -2,13 +2,14 @@ import { Alert, Button, Card, Divider, Grid, Group, Select, Stack, TextInput, Ti
 import { createReference } from '@medplum/core';
 import type { Coverage, Organization, Patient } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { PageHeader } from '../components/common';
 import { notifyError, notifySuccess } from '../components/notify';
 import { CM_SYSTEMS } from '../lib/casemgmt/constants';
 import { SYSTEMS } from '../lib/constants';
 import { generateMrn, patientMrn, patientName } from '../lib/fhir';
+import { AlreadyRegisteredError, registerPatient } from '../lib/registration';
 
 interface FormState {
   given: string;
@@ -77,7 +78,9 @@ export function NewPatientPage() {
   const [existing, setExisting] = useState<Patient>();
   const [coverage, setCoverage] = useState<Coverage>();
   const [saving, setSaving] = useState(false);
-  const [duplicate, setDuplicate] = useState<Patient>();
+  const [duplicate, setDuplicate] = useState<{ patient: Patient; sameMedicaidId: boolean }>();
+  // One MRN per form, so retrying the same submission returns the record already created.
+  const mrnRef = useRef(generateMrn());
 
   useEffect(() => {
     if (!patientId) {
@@ -138,28 +141,25 @@ export function NewPatientPage() {
     setSaving(true);
     try {
       if (!existing && !force) {
-        const dup =
-          (form.medicaidId.trim() ? await medplum.searchOne('Patient', { identifier: `${CM_SYSTEMS.MEDICAID_ID}|${form.medicaidId.trim().toUpperCase()}` }, { cache: 'no-cache' }) : undefined) ??
-          (await medplum.searchOne('Patient', { family: form.family.trim(), birthdate: form.birthDate }, { cache: 'no-cache' }));
-        if (dup) {
-          setDuplicate(dup);
+        // Advisory only: a person with the same surname and birth date may be the same person.
+        // The person registering decides; uniqueness of MRN and Medicaid ID is enforced on create.
+        const similar = await medplum.searchOne('Patient', { family: form.family.trim(), birthdate: form.birthDate }, { cache: 'no-cache' });
+        if (similar) {
+          setDuplicate({ patient: similar, sameMedicaidId: false });
           return;
         }
       }
-      let mrn = patientMrn(existing);
-      while (!mrn) {
-        const candidate = generateMrn();
-        const clash = await medplum.searchOne('Patient', { identifier: `${SYSTEMS.MRN}|${candidate}` });
-        if (!clash) {
-          mrn = candidate;
-        }
-      }
-      const resource = buildPatient(mrn);
-      const patient = existing ? await medplum.updateResource(resource) : await medplum.createResource(resource);
+      const patient = existing
+        ? await medplum.updateResource(buildPatient(patientMrn(existing) as string))
+        : await registerPatient(medplum, buildPatient, mrnRef.current);
       await saveCoverage(patient);
-      notifySuccess(existing ? 'Demographics updated' : `Registered ${patientName(patient)} (MRN ${mrn})`);
+      notifySuccess(existing ? 'Demographics updated' : `Registered ${patientName(patient)} (MRN ${patientMrn(patient)})`);
       navigate(`/patients/${patient.id}`);
     } catch (err) {
+      if (err instanceof AlreadyRegisteredError) {
+        setDuplicate({ patient: err.existing, sameMedicaidId: true });
+        return;
+      }
       notifyError(err);
     } finally {
       setSaving(false);
@@ -170,14 +170,15 @@ export function NewPatientPage() {
     if (!form.payor.trim()) {
       return;
     }
-    let org = await medplum.searchOne('Organization', { name: form.payor.trim(), type: 'pay' });
-    if (!org) {
-      org = await medplum.createResource<Organization>({
+    // Conditional creates: re-saving never duplicates the payer or the coverage.
+    const org = await medplum.createResourceIfNoneExist<Organization>(
+      {
         resourceType: 'Organization',
         name: form.payor.trim(),
         type: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/organization-type', code: 'pay', display: 'Payer' }] }],
-      });
-    }
+      },
+      `name:exact=${encodeURIComponent(form.payor.trim())}&type=pay`
+    );
     const resource: Coverage = {
       ...(coverage ?? {}),
       resourceType: 'Coverage',
@@ -193,7 +194,7 @@ export function NewPatientPage() {
     if (coverage) {
       await medplum.updateResource(resource);
     } else {
-      await medplum.createResource(resource);
+      await medplum.createResourceIfNoneExist(resource, `beneficiary=Patient/${patient.id}&payor=Organization/${org.id}&status=active`);
     }
   };
 
@@ -209,15 +210,19 @@ export function NewPatientPage() {
         >
           <Stack>
             {duplicate && (
-              <Alert color="orange" title="Possible duplicate">
-                {patientName(duplicate)} (DOB {duplicate.birthDate}) already exists.
+              <Alert color={duplicate.sameMedicaidId ? 'red' : 'orange'} title={duplicate.sameMedicaidId ? 'Already registered' : 'Possible duplicate'} data-testid="duplicate-alert">
+                {duplicate.sameMedicaidId
+                  ? `${patientName(duplicate.patient)} is already registered with Medicaid ID ${form.medicaidId.trim().toUpperCase()}.`
+                  : `${patientName(duplicate.patient)} (DOB ${duplicate.patient.birthDate}) already exists.`}
                 <Group mt="xs">
-                  <Button size="xs" variant="light" onClick={() => navigate(`/patients/${duplicate.id}`)}>
+                  <Button size="xs" variant="light" onClick={() => navigate(`/patients/${duplicate.patient.id}`)}>
                     Open existing chart
                   </Button>
-                  <Button size="xs" color="orange" onClick={() => save(true)}>
-                    Register anyway
-                  </Button>
+                  {!duplicate.sameMedicaidId && (
+                    <Button size="xs" color="orange" onClick={() => save(true)}>
+                      Register anyway
+                    </Button>
+                  )}
                 </Group>
               </Alert>
             )}

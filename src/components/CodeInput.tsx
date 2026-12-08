@@ -1,7 +1,7 @@
 import { Autocomplete, Group, Text, type AutocompleteProps } from '@mantine/core';
 import type { CodeableConcept } from '@medplum/fhirtypes';
 import { useMemo, useState } from 'react';
-import { searchCatalog, type CatalogItem } from '../lib/catalog';
+import { CODE_CATALOG_VERIFIED, searchCatalog, type CatalogItem } from '../lib/catalog';
 import { conceptFromCatalog, conceptFromText, conceptText } from '../lib/fhir';
 
 interface CodeInputProps extends Omit<AutocompleteProps, 'data' | 'value' | 'onChange' | 'defaultValue'> {
@@ -46,7 +46,7 @@ export function CodeInput({ catalog, defaultValue, onChange, ...rest }: CodeInpu
       filter={({ options: o }) => o}
       onChange={handle}
       limit={15}
-      description={rest.description ?? (value.trim() ? (selected ? `Coded: ${selected.code}` : 'Free text (not coded)') : undefined)}
+      description={rest.description ?? (value.trim() ? (selected ? `Coded: ${selected.code}${CODE_CATALOG_VERIFIED ? '' : ' (starter code, not yet verified)'}` : 'Free text (not coded)') : undefined)}
       renderOption={({ option }) => (
         <Group justify="space-between" wrap="nowrap" w="100%">
           <Text size="sm">{option.value}</Text>

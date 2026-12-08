@@ -1,4 +1,4 @@
-import { Anchor, Badge, Card, Grid, Group, ScrollArea, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Anchor, Badge, Card, Grid, Group, Loader, ScrollArea, Stack, Text, Title, UnstyledButton } from '@mantine/core';
 import type { DocumentReference } from '@medplum/fhirtypes';
 import { useMedplum } from '@medplum/react';
 import { useState } from 'react';
@@ -6,7 +6,8 @@ import { useNavigate } from 'react-router';
 import { EmptyState, StatusBadge } from '../../components/common';
 import { formatDateTime } from '../../lib/fhir';
 import { useAsync } from '../../lib/hooks';
-import { markdownToSoap, readNoteText, SOAP_SECTIONS } from '../../lib/notes';
+import { isTampered, loadNoteText } from '../../lib/noteStorage';
+import { markdownToSoap, SOAP_SECTIONS } from '../../lib/notes';
 import { useChart } from './PatientContext';
 
 export function NotesTab() {
@@ -61,7 +62,12 @@ export function NotesTab() {
 }
 
 export function NoteView({ note, onOpenEncounter }: { note: DocumentReference; onOpenEncounter?: (id: string) => void }) {
-  const soap = markdownToSoap(readNoteText(note));
+  const medplum = useMedplum();
+  const { data: content, error } = useAsync(async () => {
+    const text = await loadNoteText(medplum, note);
+    return { soap: markdownToSoap(text), tampered: await isTampered(note.content?.[0]?.attachment, text) };
+  }, [medplum, note.id, note.meta?.versionId]);
+  const soap = content?.soap;
   const encounterId = note.context?.encounter?.[0]?.reference?.split('/')[1];
   const isAddendum = note.relatesTo?.some((r) => r.code === 'appends');
   return (
@@ -82,11 +88,18 @@ export function NoteView({ note, onOpenEncounter }: { note: DocumentReference; o
           {encounterId && onOpenEncounter && <Anchor size="sm" onClick={() => onOpenEncounter(encounterId)}>Open encounter</Anchor>}
         </Group>
       </Group>
+      {content?.tampered && (
+        <Alert color="red" mb="sm" title="Note content changed after signing" data-testid="note-tampered">
+          The stored text no longer matches the hash recorded when this note was signed. Report this to your administrator.
+        </Alert>
+      )}
+      {error ? <Alert color="red" mb="sm">Could not load the note text.</Alert> : null}
+      {!content && !error && <Loader size="sm" />}
       <Stack gap="sm">
-        {SOAP_SECTIONS.filter((s) => soap[s.key]).map((s) => (
+        {SOAP_SECTIONS.filter((s) => soap?.[s.key]).map((s) => (
           <div key={s.key}>
             <Text fw={700} size="sm" tt="uppercase" c="dimmed">{s.title}</Text>
-            <Text size="sm" className="prewrap">{soap[s.key]}</Text>
+            <Text size="sm" className="prewrap">{soap?.[s.key]}</Text>
           </div>
         ))}
       </Stack>

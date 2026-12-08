@@ -2,8 +2,7 @@ import { Button, Checkbox, Group, Select, Stack, Textarea } from '@mantine/core'
 import type { Condition, Encounter, Patient, Practitioner, Reference, ServiceRequest } from '@medplum/fhirtypes';
 import { useMedplum, useMedplumProfile } from '@medplum/react';
 import { useState } from 'react';
-import { LAB_TESTS } from '../../lib/catalog';
-import { SYSTEMS } from '../../lib/constants';
+import { LAB_PROCEDURE_CATEGORY, LAB_TESTS } from '../../lib/catalog';
 import { conceptFromCatalog, conceptText, profileDisplay } from '../../lib/fhir';
 import { notifyError } from '../notify';
 
@@ -40,7 +39,7 @@ export function LabOrderForm({ patient, encounter, diagnoses = [], onSaved }: La
             status: 'active',
             intent: 'order',
             priority: priority as ServiceRequest['priority'],
-            category: [{ coding: [{ system: SYSTEMS.SNOMED, code: '108252007', display: 'Laboratory procedure' }], text: 'Laboratory' }],
+            category: [{ coding: [{ system: LAB_PROCEDURE_CATEGORY.system, code: LAB_PROCEDURE_CATEGORY.code, display: LAB_PROCEDURE_CATEGORY.display }], text: 'Laboratory' }],
             code: conceptFromCatalog(test),
             subject: patient,
             encounter,

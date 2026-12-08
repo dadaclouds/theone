@@ -5,20 +5,13 @@ import { AttachmentButton, useMedplum, useMedplumProfile } from '@medplum/react'
 import { useState } from 'react';
 import { EmptyState } from '../../components/common';
 import { notifyError, notifySuccess } from '../../components/notify';
+import { DOCUMENT_TYPES } from '../../lib/catalog';
 import { SYSTEMS } from '../../lib/constants';
 import { formatDateTime, profileDisplay } from '../../lib/fhir';
 import { useAsync } from '../../lib/hooks';
 import { useChart } from './PatientContext';
 
-const DOC_TYPES = [
-  { value: '34108-1', label: 'Outpatient note (outside)' },
-  { value: '11502-2', label: 'Laboratory report' },
-  { value: '18748-4', label: 'Diagnostic imaging study' },
-  { value: '64290-0', label: 'Insurance card' },
-  { value: '59284-0', label: 'Consent document' },
-  { value: '57016-8', label: 'Privacy policy acknowledgment' },
-  { value: '51851-4', label: 'Administrative note' },
-];
+const DOC_TYPES = DOCUMENT_TYPES.map((t) => ({ value: t.code, label: t.display }));
 
 export function DocumentsTab() {
   const medplum = useMedplum();

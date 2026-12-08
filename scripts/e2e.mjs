@@ -168,6 +168,9 @@ await check('visit: coding + sign', async () => {
   await expectVisible(page.getByText('Estimated charges $105.00'));
   await page.getByRole('button', { name: /Sign & close visit/ }).click();
   await expectVisible(page.getByText(/Signed notes are locked/), 15000);
+  // The signed note's text is stored in a Binary and loaded back for display.
+  await expectVisible(page.getByText('CC: Sore throat x 3 days.'));
+  if (await page.getByTestId('note-tampered').count()) throw new Error('freshly signed note flagged as changed');
   await expectVisible(page.getByTestId('encounter-billing').getByText('99213'));
 });
 

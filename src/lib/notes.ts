@@ -1,6 +1,5 @@
-import type { DocumentReference, Encounter, Patient, Practitioner, Reference } from '@medplum/fhirtypes';
+import type { Attachment, DocumentReference, Encounter, Patient, Practitioner, Reference } from '@medplum/fhirtypes';
 import { NOTE_LOINC, SYSTEMS } from './constants';
-import { decodeBase64, encodeBase64 } from './fhir';
 
 export interface SoapNote {
   subjective: string;
@@ -76,20 +75,15 @@ export function markdownToSoap(markdown: string): SoapNote {
   return note;
 }
 
-export function readNoteText(doc: DocumentReference | undefined): string {
-  const data = doc?.content?.[0]?.attachment?.data;
-  return data ? decodeBase64(data) : '';
-}
-
 export function buildNoteDocument(params: {
   patient: Reference<Patient>;
   encounter?: Reference<Encounter>;
   author?: Reference<Practitioner>;
-  note: SoapNote;
+  /** Note text already stored as a Binary (see storeNoteText in noteStorage.ts). */
+  attachment: Attachment;
   title?: string;
   existing?: DocumentReference;
 }): DocumentReference {
-  const markdown = soapToMarkdown(params.note);
   return {
     ...(params.existing ?? {}),
     resourceType: 'DocumentReference',
@@ -102,16 +96,7 @@ export function buildNoteDocument(params: {
     date: new Date().toISOString(),
     description: params.title ?? params.existing?.description ?? 'Progress note',
     context: params.encounter ? { encounter: [params.encounter] } : params.existing?.context,
-    content: [
-      {
-        attachment: {
-          contentType: 'text/markdown',
-          data: encodeBase64(markdown),
-          title: 'note.md',
-          creation: new Date().toISOString(),
-        },
-      },
-    ],
+    content: [{ attachment: params.attachment }],
   };
 }
 

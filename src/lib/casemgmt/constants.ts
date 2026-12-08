@@ -15,7 +15,10 @@ export const CM_SYSTEMS = {
   AUTHORIZATION_NUMBER: `${NS}/sid/authorization-number`,
   GOAL_OBSERVATION: `${NS}/sid/goal-observation`,
   CASE_MGMT: `${NS}/CodeSystem/case-management`,
-  HCPCS: 'urn:oid:2.16.840.1.113883.6.285',
+  /** HCPCS system URL as documented by Medplum (docs/terminology/common-terminologies). */
+  HCPCS: 'https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets',
+  /** Used before 2026-12; still read so earlier records keep working. */
+  HCPCS_LEGACY: 'urn:oid:2.16.840.1.113883.6.285',
   ACT_CODE: 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
 } as const;
 

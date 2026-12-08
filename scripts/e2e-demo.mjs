@@ -69,6 +69,21 @@ await check('register participant with Medicaid ID', async () => {
   await see(page.getByTestId('patient-banner').getByText(`Medicaid ${mid}`));
 });
 
+await check('same Medicaid ID cannot be registered twice', async () => {
+  await page.goto(`${APP}/patients/new`);
+  await page.getByLabel('First name').fill('Other');
+  await page.getByLabel('Last name').fill(`Person${mid.slice(-4)}`);
+  await page.getByLabel('Date of birth').fill('1999-01-01');
+  await page.getByRole('textbox', { name: 'Sex' }).click();
+  await page.getByRole('option', { name: 'Male', exact: true }).click();
+  await page.getByLabel('Medicaid ID').fill(mid);
+  await page.getByRole('button', { name: 'Register participant' }).click();
+  await see(page.getByTestId('duplicate-alert').getByText('Already registered'));
+  if (await page.getByRole('button', { name: 'Register anyway' }).count()) throw new Error('should not offer Register anyway for a Medicaid ID match');
+  await page.getByRole('button', { name: 'Open existing chart' }).click();
+  await see(page.getByTestId('patient-banner').getByText(`Medicaid ${mid}`));
+});
+
 await check('screening scores level of care', async () => {
   await tab('Eligibility').click();
   await page.getByRole('button', { name: 'New screening' }).click();

@@ -11,7 +11,8 @@ import { buildClaim, buildSelfPayCoverage, type ChargeLine } from '../../lib/bil
 import { ADDENDUM_LOINC, SYSTEMS } from '../../lib/constants';
 import { conceptText, encodeBase64, formatDateTime, patientName, patientSummaryLine, profileDisplay } from '../../lib/fhir';
 import { useAsync } from '../../lib/hooks';
-import { buildNoteDocument, EMPTY_NOTE, isNoteEmpty, markdownToSoap, NOTE_TEMPLATES, readNoteText, SOAP_SECTIONS, type SoapNote } from '../../lib/notes';
+import { loadNoteText, sha1Base64, storeNoteText } from '../../lib/noteStorage';
+import { buildNoteDocument, EMPTY_NOTE, isNoteEmpty, markdownToSoap, NOTE_TEMPLATES, SOAP_SECTIONS, soapToMarkdown, type SoapNote } from '../../lib/notes';
 import { NoteView } from '../patient/NotesTab';
 import { EncounterSidebar } from './EncounterSidebar';
 
@@ -29,7 +30,9 @@ export function EncounterPage() {
       medplum.searchResources('DocumentReference', { encounter: `Encounter/${encounterId}`, _sort: 'date', _count: '50' }, opts),
       medplum.searchResources('Condition', { encounter: `Encounter/${encounterId}`, category: 'encounter-diagnosis', _count: '50' }, opts),
     ]);
-    return { patient, encounter, notes, diagnoses: diagnoses.filter((d) => d.verificationStatus?.coding?.[0]?.code !== 'entered-in-error') };
+    const primary = notes.find((n) => !n.relatesTo?.length && n.status !== 'entered-in-error');
+    const noteText = await loadNoteText(medplum, primary);
+    return { patient, encounter, notes, noteText, diagnoses: diagnoses.filter((d) => d.verificationStatus?.coding?.[0]?.code !== 'entered-in-error') };
   }, [medplum, patientId, encounterId]);
 
   if (!data) {
@@ -46,13 +49,15 @@ interface EncounterViewProps {
   readonly patient: Patient;
   readonly encounter: Encounter;
   readonly notes: DocumentReference[];
+  /** Text of the primary note, loaded from its Binary. */
+  readonly noteText: string;
   readonly diagnoses: Condition[];
   readonly reload: () => void;
   readonly profile: Practitioner | undefined;
   readonly navigate: ReturnType<typeof useNavigate>;
 }
 
-function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, navigate }: EncounterViewProps) {
+function EncounterView({ patient, encounter, notes, noteText, diagnoses, reload, profile, navigate }: EncounterViewProps) {
   const medplum = useMedplum();
   const patientRef: Reference<Patient> = { reference: `Patient/${patient.id}`, display: patientName(patient) };
   const encounterRef: Reference<Encounter> = { reference: `Encounter/${encounter.id}`, display: encounter.type?.[0]?.text };
@@ -62,7 +67,7 @@ function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, 
   const addenda = notes.filter((n) => n.relatesTo?.some((r) => r.code === 'appends'));
   const signed = encounter.status === 'finished' || primaryNote?.docStatus === 'final';
 
-  const [note, setNote] = useState<SoapNote>(() => (primaryNote ? markdownToSoap(readNoteText(primaryNote)) : { ...EMPTY_NOTE, subjective: encounter.reasonCode?.[0]?.text ? `CC: ${encounter.reasonCode[0].text}\n` : '' }));
+  const [note, setNote] = useState<SoapNote>(() => (primaryNote ? markdownToSoap(noteText) : { ...EMPTY_NOTE, subjective: encounter.reasonCode?.[0]?.text ? `CC: ${encounter.reasonCode[0].text}\n` : '' }));
   const [docRef, setDocRef] = useState<DocumentReference | undefined>(primaryNote);
   const [dirty, setDirty] = useState(false);
   const [savedAt, setSavedAt] = useState<string | undefined>(primaryNote?.meta?.lastUpdated);
@@ -79,11 +84,12 @@ function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, 
     savingRef.current = true;
     setSaving(true);
     try {
+      const attachment = await storeNoteText(medplum, soapToMarkdown(note), patientRef, docRef?.content?.[0]?.attachment);
       const resource = buildNoteDocument({
         patient: patientRef,
         encounter: encounterRef,
         author: authorRef,
-        note,
+        attachment,
         title: `${encounter.type?.[0]?.text ?? 'Visit'} note`,
         existing: docRef,
       });
@@ -134,11 +140,14 @@ function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, 
     try {
       const draft = (await saveDraft()) as DocumentReference;
       const now = new Date().toISOString();
+      // Record a hash of the signed text: Binary content can be overwritten, the hash exposes any change.
+      const signedAttachment = { ...draft.content[0].attachment, hash: await sha1Base64(soapToMarkdown(note)) };
       const final = await medplum.updateResource<DocumentReference>({
         ...draft,
         docStatus: 'final',
         authenticator: authorRef,
         date: now,
+        content: [{ ...draft.content[0], attachment: signedAttachment }],
       });
       if (authorRef) {
         await medplum.createResource<Provenance>({
@@ -202,6 +211,8 @@ function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, 
     if (!addendum.trim() || !primaryNote) return;
     try {
       const now = new Date().toISOString();
+      const addendumMarkdown = `## Subjective\n\n${addendum.trim()}\n`;
+      const addendumAttachment = await storeNoteText(medplum, addendumMarkdown, patientRef);
       await medplum.createResource<DocumentReference>({
         resourceType: 'DocumentReference',
         status: 'current',
@@ -215,7 +226,7 @@ function EncounterView({ patient, encounter, notes, diagnoses, reload, profile, 
         description: `Addendum to ${primaryNote.description}`,
         relatesTo: [{ code: 'appends', target: createReference(primaryNote) }],
         context: { encounter: [encounterRef] },
-        content: [{ attachment: { contentType: 'text/markdown', data: encodeBase64(`## Subjective\n\n${addendum.trim()}\n`), creation: now } }],
+        content: [{ attachment: { ...addendumAttachment, hash: await sha1Base64(addendumMarkdown) } }],
       });
       setAddendum('');
       setAddendumOpen(false);

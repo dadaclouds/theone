@@ -14,11 +14,12 @@ import type {
   MedicationRequest, Organization, Patient, Practitioner, ProjectMembership, Reference, ServiceRequest, Task,
 } from '@medplum/fhirtypes';
 import { buildClaim, buildSelfPayCoverage } from '../src/lib/billing';
-import { ALLERGENS, LAB_TESTS, MEDICATIONS, PROBLEMS, REACTIONS, VACCINES, type CatalogItem } from '../src/lib/catalog';
+import { ALLERGENS, LAB_PROCEDURE_CATEGORY, LAB_TESTS, MEDICATIONS, NO_KNOWN_ALLERGY, PROBLEMS, REACTIONS, VACCINES, type CatalogItem } from '../src/lib/catalog';
 import { SYSTEMS, TASK_CODES } from '../src/lib/constants';
 import { conceptFromCatalog, patientName } from '../src/lib/fhir';
 import { buildResultObservations } from '../src/lib/labs';
-import { buildNoteDocument, type SoapNote } from '../src/lib/notes';
+import { sha1Base64, storeNoteText } from '../src/lib/noteStorage';
+import { buildNoteDocument, soapToMarkdown, type SoapNote } from '../src/lib/notes';
 import { buildVitalObservations, type VitalValues } from '../src/lib/vitals';
 
 const BASE_URL = process.env.MEDPLUM_BASE_URL ?? 'http://localhost:8103/';
@@ -204,7 +205,7 @@ async function allergy(ref: Reference<Patient>, code: string, reaction: string, 
 async function nka(ref: Reference<Patient>): Promise<void> {
   await medplum.createResource<AllergyIntolerance>({
     resourceType: 'AllergyIntolerance', patient: ref,
-    code: { coding: [{ system: SYSTEMS.SNOMED, code: '716186003', display: 'No known allergy' }], text: 'No known allergy' },
+    code: conceptFromCatalog(NO_KNOWN_ALLERGY),
     clinicalStatus: { coding: [{ system: SYSTEMS.ALLERGY_CLINICAL, code: 'active' }] },
     verificationStatus: { coding: [{ system: SYSTEMS.ALLERGY_VER, code: 'confirmed' }] },
     recordedDate: iso(at(-200, 10)),
@@ -236,7 +237,7 @@ async function labResult(
   const order = await medplum.createResource<ServiceRequest>({
     resourceType: 'ServiceRequest', status: 'completed', intent: 'order', subject: ref, requester: prescriber, encounter: opts.encounter,
     code: conceptFromCatalog(test), authoredOn: iso(new Date(date.getTime() - 86400000)),
-    category: [{ coding: [{ system: SYSTEMS.SNOMED, code: '108252007', display: 'Laboratory procedure' }] }],
+    category: [{ coding: [{ system: LAB_PROCEDURE_CATEGORY.system, code: LAB_PROCEDURE_CATEGORY.code, display: LAB_PROCEDURE_CATEGORY.display }] }],
   });
   const entries = test.analytes.map((a) => ({ ...a, value: values[a.code] ?? '' }));
   const obs = await Promise.all(buildResultObservations(entries, ref, createReference(order), iso(date)).map((o) => medplum.createResource(o)));
@@ -275,7 +276,9 @@ async function visit(ref: Reference<Patient>, provider: Reference<Practitioner>,
     verificationStatus: { coding: [{ system: SYSTEMS.CONDITION_VER, code: 'confirmed' }] },
     recordedDate: iso(start),
   })));
-  const doc = buildNoteDocument({ patient: ref, encounter: encRef, author: provider, note: v.note, title: `${v.type} note` });
+  const markdown = soapToMarkdown(v.note);
+  const attachment = { ...(await storeNoteText(medplum, markdown, ref)), hash: await sha1Base64(markdown) };
+  const doc = buildNoteDocument({ patient: ref, encounter: encRef, author: provider, attachment, title: `${v.type} note` });
   await medplum.createResource<DocumentReference>({ ...doc, docStatus: 'final', authenticator: provider, date: iso(end) });
   const finished = await medplum.updateResource<Encounter>({
     ...enc, status: 'finished', period: { start: iso(start), end: iso(end) },
@@ -399,9 +402,10 @@ async function main(): Promise<void> {
     appointment: [createReference(emilyAppt)], reasonCode: [{ text: 'Cough and wheezing x 4 days' }],
   });
   await Promise.all(buildVitalObservations({ systolic: 122, diastolic: 78, heartRate: 96, respRate: 20, temp: 99.8, spo2: 95, weight: 141, height: 65 }, emily.ref, { encounter: { reference: `Encounter/${emilyEnc.id}` }, performer: drChen, effective: iso(at(0, 8, 40)) }).map((o) => medplum.createResource(o)));
+  const draftText = soapToMarkdown({ subjective: 'CC: Cough and wheezing x 4 days\nHPI: Started after URI from her son. Using albuterol 3-4x/day with partial relief. No fever.', objective: '', assessment: '', plan: '' });
   await medplum.createResource(buildNoteDocument({
     patient: emily.ref, encounter: { reference: `Encounter/${emilyEnc.id}` }, author: drChen, title: 'Sick visit note',
-    note: { subjective: 'CC: Cough and wheezing x 4 days\nHPI: Started after URI from her son. Using albuterol 3-4x/day with partial relief. No fever.', objective: '', assessment: '', plan: '' },
+    attachment: await storeNoteText(medplum, draftText, emily.ref),
   }));
   await message(emily.ref, emily.ref, 'Can I get a refill on my inhaler before my appointment?', at(-3, 14, 5), drChen);
   await medplum.createResource<Task>({
@@ -430,7 +434,7 @@ async function main(): Promise<void> {
   await medplum.createResource<ServiceRequest>({
     resourceType: 'ServiceRequest', status: 'active', intent: 'order', priority: 'routine', subject: margaret.ref, requester: drOkafor,
     code: conceptFromCatalog(LAB_TESTS.find((t) => t.code === '58410-2') as CatalogItem), authoredOn: iso(at(-2, 11)),
-    category: [{ coding: [{ system: SYSTEMS.SNOMED, code: '108252007', display: 'Laboratory procedure' }] }],
+    category: [{ coding: [{ system: LAB_PROCEDURE_CATEGORY.system, code: LAB_PROCEDURE_CATEGORY.code, display: LAB_PROCEDURE_CATEGORY.display }] }],
   });
 
   // ---------- Other patients ----------

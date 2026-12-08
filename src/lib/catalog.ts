@@ -1,7 +1,16 @@
 // Curated starter catalogs of common clinical codes. These let the EHR work against any Medplum
 // project without first loading full terminologies (SNOMED / RxNorm / LOINC). Every picker also
 // accepts free text, so clinicians are never blocked by a missing code.
+//
+// UNVERIFIED: these codes were written from memory and have NOT been checked against the official
+// code systems. Medplum's rules: never invent codes; flag unverified codes for human review.
+// Verify with `npm run verify-codes` against a Medplum server with the code systems loaded (or
+// have a terminologist review), then set CODE_CATALOG_VERIFIED and record the date.
+// Every hardcoded code in the app is listed by src/lib/codeInventory.ts.
 import { SYSTEMS } from './constants';
+
+/** Flip to true only after every code passes verification. Drives the "unverified" UI hint. */
+export const CODE_CATALOG_VERIFIED = false;
 
 export interface CatalogItem {
   readonly code: string;
@@ -303,3 +312,17 @@ export function searchCatalog<T extends CatalogItem>(items: readonly T[], query:
     })
     .slice(0, limit);
 }
+
+/** LOINC document types offered when filing an uploaded document. */
+export const DOCUMENT_TYPES: CatalogItem[] = [
+  { code: '34108-1', display: 'Outpatient note (outside)', system: SYSTEMS.LOINC },
+  { code: '11502-2', display: 'Laboratory report', system: SYSTEMS.LOINC },
+  { code: '18748-4', display: 'Diagnostic imaging study', system: SYSTEMS.LOINC },
+  { code: '64290-0', display: 'Insurance card', system: SYSTEMS.LOINC },
+  { code: '59284-0', display: 'Consent document', system: SYSTEMS.LOINC },
+  { code: '57016-8', display: 'Privacy policy acknowledgment', system: SYSTEMS.LOINC },
+  { code: '51851-4', display: 'Administrative note', system: SYSTEMS.LOINC },
+];
+
+/** ServiceRequest.category for lab orders. */
+export const LAB_PROCEDURE_CATEGORY: CatalogItem = { code: '108252007', display: 'Laboratory procedure', system: SYSTEMS.SNOMED };

@@ -52,9 +52,14 @@ this on every pull request (`.github/workflows/ci.yml`).
   or clinical codes; flag unverified codes for human review.
 - Never update `User.email` directly (it drops the password); use the `$update-email` operation
   (`src/lib/accounts.ts`).
+- Never put file or note content in `Attachment.data`; store it as a Binary
+  (`createAttachment`; note text via `src/lib/noteStorage.ts`).
+- Create records with conditional creates keyed on an identifier (`createResourceIfNoneExist`),
+  never search-then-create; registration shows the pattern (`src/lib/registration.ts`).
+- Add any new hardcoded clinical code to `src/lib/codeInventory.ts`; check codes with
+  `npm run verify-codes`.
 - Keep pure logic in `src/lib` with unit tests; screens stay thin.
-- Records created by integrations or seeds use conditional creates keyed on an identifier, so
-  re-running is safe. Allocate reference numbers with `uniqueNumber` (`src/lib/identifiers.ts`).
+- Allocate human-readable reference numbers with `uniqueNumber` (`src/lib/identifiers.ts`).
 - Values marked as placeholders (incident types and deadlines, waiver names, HCPCS codes,
   screening instrument, Medicaid ID system, local code-system URLs) must be confirmed with
   DHS before production. Keep them in their constants files.

@@ -12,7 +12,7 @@ export function identifierValue(r: { identifier?: { system?: string; value?: str
 }
 
 export function serviceCode(sr: ServiceRequest): string | undefined {
-  return sr.code?.coding?.find((c) => c.system === CM_SYSTEMS.HCPCS)?.code;
+  return sr.code?.coding?.find((c) => c.system === CM_SYSTEMS.HCPCS || c.system === CM_SYSTEMS.HCPCS_LEGACY)?.code;
 }
 
 /** Goal measure as shown to direct support staff, e.g. "% of steps completed independently". */
