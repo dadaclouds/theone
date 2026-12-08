@@ -1,0 +1,106 @@
+# Local development backend: Medplum (FHIR server) + Postgres + Redis + mock FOCOS service.
+# Based on Medplum's docker-compose.full-stack.yml (v5.2.17). The web app itself runs on the
+# host with `npm run dev` for fast reloads.
+#
+#   docker compose up -d        # first start takes a minute or two (database migrations)
+#   npm run seed && npm run seed:demo && npm run dev
+#
+# Development only: passwords below are well-known defaults. Do not use for real data.
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: medplum
+      POSTGRES_PASSWORD: medplum
+    volumes:
+      - medplum-postgres-data:/var/lib/postgresql/data
+    command: ['postgres', '-c', 'listen_addresses=*', '-c', 'statement_timeout=60000', '-c', 'default_transaction_isolation=REPEATABLE READ']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U medplum']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    # Valkey is an open-source, Redis-compatible datastore.
+    image: valkey/valkey:8.1.11
+    restart: unless-stopped
+    command: valkey-server --requirepass medplum
+    healthcheck:
+      test: ['CMD', 'valkey-cli', '-a', 'medplum', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  binary-permissions:
+    # One-off: the Medplum image runs as uid 1000, but Docker creates named volumes owned by
+    # root. Hand the file-storage volume to that user before the server starts.
+    image: node:22-alpine
+    command: ['chown', '-R', '1000:1000', '/binary']
+    volumes:
+      - medplum-binary-data:/binary
+
+  medplum-server:
+    # Keep in step with the @medplum/* package versions in package.json.
+    image: medplum/medplum-server:5.2.17
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      binary-permissions:
+        condition: service_completed_successfully
+    ports:
+      - '8103:8103'
+    command: ['env']
+    environment:
+      MEDPLUM_PORT: 8103
+      MEDPLUM_BASE_URL: 'http://localhost:8103/'
+      MEDPLUM_APP_BASE_URL: 'http://localhost:3000/'
+      MEDPLUM_STORAGE_BASE_URL: 'http://localhost:8103/storage/'
+      MEDPLUM_DATABASE_HOST: 'postgres'
+      MEDPLUM_DATABASE_PORT: 5432
+      MEDPLUM_DATABASE_DBNAME: 'medplum'
+      MEDPLUM_DATABASE_USERNAME: 'medplum'
+      MEDPLUM_DATABASE_PASSWORD: 'medplum'
+      MEDPLUM_REDIS_HOST: 'redis'
+      MEDPLUM_REDIS_PORT: 6379
+      MEDPLUM_REDIS_PASSWORD: 'medplum'
+      MEDPLUM_BINARY_STORAGE: 'file:./binary/'
+      MEDPLUM_SUPPORT_EMAIL: '"Medplum" <support@medplum.com>'
+      MEDPLUM_MAX_JSON_SIZE: '1mb'
+      MEDPLUM_MAX_BATCH_SIZE: '50mb'
+      MEDPLUM_VM_CONTEXT_BOTS_ENABLED: 'true'
+      MEDPLUM_DEFAULT_BOT_RUNTIME_VERSION: 'vmcontext'
+      MEDPLUM_ALLOWED_ORIGINS: '*'
+      MEDPLUM_INTROSPECTION_ENABLED: 'true'
+      # Off for local development so repeated seeding and test runs are not throttled. Keep on in any shared or production server.
+      MEDPLUM_RATE_LIMITS_ENABLED: 'false'
+      MEDPLUM_SHUTDOWN_TIMEOUT_MILLISECONDS: 30000
+    volumes:
+      - medplum-binary-data:/usr/src/medplum/binary
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://localhost:8103/healthcheck").then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  focos-mock:
+    # Stand-in for the FOCOS Connect API + EVV simulator (see focos-mock/server.mjs).
+    image: node:22-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ['node', 'server.mjs']
+    environment:
+      PORT: 4100
+      FOCOS_API_KEY: demo-focos-key
+    ports:
+      - '4100:4100'
+    volumes:
+      - ./focos-mock:/app
+
+volumes:
+  medplum-postgres-data:
+  medplum-binary-data:

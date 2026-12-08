@@ -84,20 +84,27 @@ async function loginAs(client: MedplumClient, email: string, password: string, p
  * Project creation uses the server's super-admin account (a fresh self-hosted Medplum seeds
  * admin@example.com / medplum_admin), falling back to self-registration for hosted servers.
  */
+function isBadCredentials(err: unknown): boolean {
+  return /Email or password is invalid|User not found/i.test(err instanceof Error ? err.message : String(err));
+}
+
 async function signIn(): Promise<{ practitioner: Practitioner; isNew: boolean }> {
   try {
     await loginAs(medplum, DEMO.email, DEMO.password, DEMO.project, projectId);
     console.log(`Signed in as existing demo user ${DEMO.email}`);
     return { practitioner: medplum.getProfile() as Practitioner, isNew: false };
-  } catch {
-    // fall through: user does not exist yet
+  } catch (err) {
+    // Only "no such user" means the project still needs creating; anything else (server down,
+    // rate limited, ...) must stop here rather than try to register a duplicate project.
+    if (!isBadCredentials(err)) throw err;
   }
   const adminEmail = process.env.MEDPLUM_ADMIN_EMAIL ?? 'admin@example.com';
   const adminPassword = process.env.MEDPLUM_ADMIN_PASSWORD ?? 'medplum_admin';
   const admin = new MedplumClient({ baseUrl: BASE_URL });
   try {
     await loginAs(admin, adminEmail, adminPassword);
-  } catch {
+  } catch (err) {
+    if (!isBadCredentials(err)) throw err;
     console.log('Super-admin login unavailable; registering a new project instead.');
     const user = await medplum.startNewUser({ firstName: 'Maya', lastName: 'Chen', email: DEMO.email, password: DEMO.password, recaptchaToken: '' });
     const project = await medplum.startNewProject({ login: user.login as string, projectName: DEMO.project });
@@ -303,18 +310,18 @@ async function message(ref: Reference<Patient>, from: Reference<Patient> | Refer
  * appointments today, so re-running the seed on a later day refreshes the schedule.
  */
 async function scheduleToday(drChen: Reference<Practitioner>, drOkafor: Reference<Practitioner>): Promise<void> {
-  const start = at(0, 0); const end = at(1, 0);
-  const today = await medplum.searchResources('Appointment', [['date', `ge${iso(start)}`], ['date', `lt${iso(end)}`], ['_count', '1']], { cache: 'no-cache' });
-  if (today.length) {
-    console.log("Today's schedule already exists.");
-    return;
-  }
   const byMrn = async (mrn: string): Promise<Reference<Patient>> => {
     const p = await medplum.searchOne('Patient', { identifier: `${SYSTEMS.MRN}|${mrn}` });
     if (!p) throw new Error(`Demo patient with MRN ${mrn} not found`);
     return { reference: `Patient/${p.id}`, display: patientName(p) } as Reference<Patient>;
   };
   const [robert, thomas, aisha, sofia, david, margaret, linda] = await Promise.all(['10000001', '10000007', '10000006', '10000005', '10000004', '10000003', '10000008'].map(byMrn));
+  // Robert Hernandez's 9:00 follow-up marks the schedule as booked (other visits may exist today).
+  const booked = await medplum.searchResources('Appointment', [['patient', robert.reference as string], ['date', `ge${iso(at(0, 0))}`], ['date', `lt${iso(at(1, 0))}`], ['_count', '1']], { cache: 'no-cache' });
+  if (booked.length) {
+    console.log("Today's schedule already exists.");
+    return;
+  }
   await appointment(robert, drChen, at(0, 9, 0), 'Follow-up', 'Review A1c and lipids');
   await appointment(thomas, drChen, at(0, 9, 30), 'New patient', 'Establish care', 'booked', 45);
   await appointment(aisha, drChen, at(0, 10, 30), 'Follow-up', 'Thyroid dose adjustment');

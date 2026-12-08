@@ -46,13 +46,21 @@ text and labelled "not coded".
 
 ## Getting started
 
-Requirements: Node 22.18+.
+Requirements: Node 22.18+ and Docker (Docker Desktop on a Mac).
 
 ```bash
+docker compose up -d       # Medplum 5.2.17 + Postgres + Redis + mock FOCOS; first start ~2 min
+cp .env.defaults .env      # first time only
 npm install
-cp .env.defaults .env      # set MEDPLUM_BASE_URL (default http://localhost:8103/)
+npm run seed               # demo clinic and clinicians; writes MEDPLUM_PROJECT_ID to .env
+npm run seed:demo          # case-management and incident demo data
 npm run dev                # http://localhost:3000
 ```
+
+Sign in as `dr.chen@example.com` / `Riverside-demo-2026!`. Check that Medplum is up at
+http://localhost:8103/healthcheck. `docker compose down` stops everything; add `-v` to also
+delete the database and start over. The Compose setup is for local development only (default
+passwords, rate limits off).
 
 The server URL can also be changed on the sign-in screen.
 
@@ -78,17 +86,14 @@ cannot see the password hash, so a direct update locks the user out.
 
 * **Medplum hosted** – set `MEDPLUM_BASE_URL=https://api.medplum.com/`, create a project at
   app.medplum.com, and sign in.
-* **Self-hosted** – run the Medplum server (Docker or source,
-  see https://www.medplum.com/docs/self-hosting) with Postgres + Redis. Add this app's
+* **Local Docker** – `docker compose up -d` as above (the default).
+* **Self-hosted elsewhere** – run the Medplum server
+  (see https://www.medplum.com/docs/self-hosting) with Postgres + Redis. Add this app's
   origin to the server's `allowedOrigins`.
 
 ### Demo data
 
-```bash
-MEDPLUM_BASE_URL=http://localhost:8103/ npm run seed
-```
-
-Creates the project **Riverside Family Medicine** (override with `DEMO_PROJECT`), two clinic-owned
+`npm run seed` creates the project **Riverside Family Medicine** (override with `DEMO_PROJECT`), two clinic-owned
 clinician accounts, writes `MEDPLUM_PROJECT_ID` to `.env`, and adds eight patients with
 realistic histories, labs, appointments today, tasks and messages. On a fresh self-hosted
 server it uses the default super-admin (`admin@example.com` / `medplum_admin`, override with
@@ -106,12 +111,10 @@ visit, units and goal progress flow back.
 `focos-mock/` is a stand-in for the FOCOS Connect API (authorizations in, EVV-verified visits out)
 with a phone-style EVV simulator. Point `MEDPLUM_FOCOS_API_URL` at the real FOCOS API to replace it.
 
-```bash
-npm run focos-mock          # mock FOCOS API + EVV simulator on http://localhost:4100
-npm run seed                # clinic, clinicians, sample charts (once)
-npm run seed:demo           # Alex Rivera (history, goals, visits, cap alert, incidents) + Taylor Morgan (fresh referral)
-npm run dev
-```
+The Docker setup already runs it on http://localhost:4100. Without Docker, start it with
+`npm run focos-mock`. `npm run seed:demo` adds Alex Rivera (history, goals, visits, cap alert,
+incidents) and Taylor Morgan (a fresh referral for the live walkthrough). Re-running either seed
+is safe; it refreshes today's appointments and changes nothing else.
 
 Demo walkthrough (Taylor Morgan, Medicaid ID SD5582094):
 
@@ -174,9 +177,21 @@ on who may investigate or close.
 npm test                   # unit tests for clinical logic (allergy screening, vitals, notes, labs, billing)
 npm run typecheck
 npm run e2e                # 27-step browser walkthrough; needs the app + seeded server running and Playwright installed
-node scripts/e2e-demo.mjs  # 10-step case-management demo story (also needs npm run focos-mock and seed:demo)
+node scripts/e2e-demo.mjs  # 10-step case-management demo story (needs seed:demo)
 node scripts/e2e-incidents.mjs  # 10-step incident lifecycle (needs seed:demo)
 ```
+
+## Working on this project
+
+* `CLAUDE.md` is the short guide for developers and for Claude Code (loaded automatically):
+  how to run, test and the project rules.
+* `docs/decisions.md` records why things are built the way they are, the placeholders to
+  confirm with DHS, and known gaps. Update it when a decision changes.
+* `docs/medplum-rules.md` is Medplum's guidance for building on Medplum, pinned to the version
+  in use.
+* Work on a branch and open a pull request; CI runs the type check, unit tests, build and all
+  browser suites against the Docker stack.
+* The repository holds code only: no RFI or bid documents, `.env` files or real participant data.
 
 ## Before using with real patients
 
